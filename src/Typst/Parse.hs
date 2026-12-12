@@ -243,35 +243,36 @@ hideOuterParens :: Markup -> Markup
 hideOuterParens (MGroup (Just "(") (Just ")") x) = MGroup Nothing Nothing x
 hideOuterParens x = x
 
-mathExpressionTable :: [[Operator Text PState Identity Expr]]
-mathExpressionTable = take 16 (cycle [[mathFieldAccess], [mathFunctionCall]])
+-- | Parse a term followed by any number of postfix operators
+-- (field accesses and function calls), applied left to right.
+withPostfix :: P (Expr -> Expr) -> P Expr -> P Expr
+withPostfix postfixOp term = term >>= go
+  where
+    go x = ((postfixOp <?> "") >>= \f -> go (f x)) <|> pure x
 
-mathFieldAccess :: Operator Text PState Identity Expr
+mathFieldAccess :: P (Expr -> Expr)
 mathFieldAccess =
-  Postfix (FieldAccess <$> try (sym "." *> (Ident <$> pMathField)))
+  FieldAccess <$> try (sym "." *> (Ident <$> pMathField))
  where
   pMathField = lexeme $ do
     d <- satisfy (\c -> isIdentStart c && c /= '_')
     ds <- many $ satisfy (\c -> isIdentContinue c && c /= '_' && c /= '-')
     pure $ Identifier $ T.pack (d : ds)
 
-mathFunctionCall :: Operator Text PState Identity Expr
-mathFunctionCall =
-  Postfix
-    ( do
-        mbBeforeSpace <- stSpaceBefore <$> getState
-        -- NOTE: can't have space before () or [] arg in a
-        -- function call! to prevent bugs with e.g. 'if 2<3 [...]'.
-        guard $ isNothing mbBeforeSpace
-        args <- mArgs
-        pure $ \expr -> FuncCall expr args
-    )
+mathFunctionCall :: P (Expr -> Expr)
+mathFunctionCall = do
+  mbBeforeSpace <- stSpaceBefore <$> getState
+  -- NOTE: can't have space before () or [] arg in a
+  -- function call! to prevent bugs with e.g. 'if 2<3 [...]'.
+  guard $ isNothing mbBeforeSpace
+  args <- mArgs
+  pure $ \expr -> FuncCall expr args
 
 mExpr :: P Markup
 mExpr = Code <$> getPosition <*> pMathExpr
 
 pMathExpr :: P Expr
-pMathExpr = buildExpressionParser mathExpressionTable
+pMathExpr = withPostfix (mathFieldAccess <|> mathFunctionCall)
                (pMathIdent <|> pMathLiteral)
  where
    pMathLiteral :: P Expr
@@ -867,7 +868,15 @@ pKeyword t = lexeme $ try $ string t *> notFollowedBy (satisfy isIdentContinue)
 --             "break", "continue", "return", "import", "include", "from"]
 
 pExpr :: P Expr
-pExpr = buildExpressionParser operatorTable (buildExpressionParser basicOperatorTable (pBaseExpr pIdentOrUnderscore))
+pExpr = buildExpressionParser operatorTable pUnaryExpr
+
+-- A term with any number of prefix + or - operators, and any number of
+-- postfix field accesses and function calls (which bind more tightly).
+pUnaryExpr :: P Expr
+pUnaryExpr = do
+  prefixes <- many ((Negated <$ op "-") <|> (id <$ op "+") <?> "")
+  x <- withPostfix (fieldAccess <|> functionCall) (pBaseExpr pIdentOrUnderscore)
+  pure $ foldr ($) x prefixes
 --
 
 -- A basic expression excludes the unary and binary operators outside of parens,
@@ -875,11 +884,11 @@ pExpr = buildExpressionParser operatorTable (buildExpressionParser basicOperator
 -- not a valid identifier in a basic expression and should be interpreted as markup.
 -- Needed for pHash.
 pBasicExpr :: P Expr
-pBasicExpr = buildExpressionParser basicOperatorTable (pBaseExpr pIdent)
+pBasicExpr = withPostfix (restrictedFieldAccess <|> functionCall) (pBaseExpr pIdent)
 
 pQualifiedIdentifier :: P Expr
 pQualifiedIdentifier =
-  buildExpressionParser (replicate 4 [fieldAccess]) pIdent
+  withPostfix fieldAccess pIdent
 
 pBaseExpr :: P Expr -> P Expr
 pBaseExpr ident_parser =
@@ -900,41 +909,27 @@ pLiteral :: P Expr
 pLiteral =
   Literal <$> ( pNone <|> pAuto <|> pBoolean <|> pNumeric <|> pStr )
 
-fieldAccess :: Operator Text PState Identity Expr
-fieldAccess = Postfix (FieldAccess <$> try (sym "." *> pIdent))
+fieldAccess :: P (Expr -> Expr)
+fieldAccess = FieldAccess <$> try (sym "." *> pIdent)
 
 -- don't allow space after .
-restrictedFieldAccess :: Operator Text PState Identity Expr
-restrictedFieldAccess = Postfix (FieldAccess <$> try (char '.' *> pIdent))
+restrictedFieldAccess :: P (Expr -> Expr)
+restrictedFieldAccess = FieldAccess <$> try (char '.' *> pIdent)
 
-functionCall :: Operator Text PState Identity Expr
-functionCall =
-  Postfix
-    ( do
-        mbBeforeSpace <- stSpaceBefore <$> getState
-        -- NOTE: can't have space before () or [] arg in a
-        -- function call! to prevent bugs with e.g. 'if 2<3 [...]'.
-        guard $ isNothing mbBeforeSpace
-        args <- pArgs
-        pure $ \expr -> FuncCall expr args
-    )
+functionCall :: P (Expr -> Expr)
+functionCall = do
+  mbBeforeSpace <- stSpaceBefore <$> getState
+  -- NOTE: can't have space before () or [] arg in a
+  -- function call! to prevent bugs with e.g. 'if 2<3 [...]'.
+  guard $ isNothing mbBeforeSpace
+  args <- pArgs
+  pure $ \expr -> FuncCall expr args
 
--- The reason we cycle field access and function call
--- is that a postfix operator will not
--- be repeatable at the same precedence level...see docs for
--- buildExpressionParser.
-basicOperatorTable :: [[Operator Text PState Identity Expr]]
-basicOperatorTable =
-  take 16 (cycle [[restrictedFieldAccess], [functionCall]])
-
+-- Precedence 8 (field access and function call) and 7 (unary + and -)
+-- are handled in 'pUnaryExpr'.
 operatorTable :: [[Operator Text PState Identity Expr]]
 operatorTable =
-  -- precedence 8 (real field access, perhaps  with space after .)
-  take 12 (cycle [[fieldAccess], [functionCall]])
-    ++
-    -- precedence 7 (repeated because of parsec's quirks with postfix, prefix)
-    replicate 6 [Prefix (Negated <$ op "-"), Prefix (id <$ op "+")]
-    ++ [
+       [
          -- precedence 6
          [ Infix (Times <$ op "*") AssocLeft,
            Infix (Divided <$ op "/") AssocLeft
