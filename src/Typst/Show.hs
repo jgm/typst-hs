@@ -22,7 +22,9 @@ import Typst.Types
 applyShowRules :: Monad m => Seq Content -> MP m (Seq Content)
 applyShowRules cs = do
   rules <- evalShowRules <$> getState
-  foldMap (tryShowRules rules) cs
+  case rules of
+    [] -> pure cs
+    _ -> foldMap (tryShowRules rules) cs
 
 -- By experiment, it seems that show rules work this way:
 -- the first (i.e. most recently defined) one to match a given element
