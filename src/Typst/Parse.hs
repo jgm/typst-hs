@@ -17,6 +17,8 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Text.Parsec hiding (string)
 import qualified Text.Parsec as P
+import Text.Parsec.Error (Message (..), addErrorMessage,
+                          newErrorUnknown)
 import Text.Parsec.Expr
 import Text.Read (readMaybe)
 import Typst.Syntax
@@ -423,12 +425,46 @@ mMid = try $ do
 
 mShorthand :: P Markup
 mShorthand =
-  getPosition >>= \pos ->
-   lexeme (Code pos <$> choice (map toShorthandParser shorthands))
+  getPosition >>= \pos -> lexeme (Code pos <$> pShorthand)
  where
   shorthands = reverse (sortOn (T.length . fst) mathSymbolShorthands)
-  toShorthandParser (short, txt) =
-    Literal (String txt) <$ try (string (T.unpack short))
+  -- equivalent to @choice [Literal (String txt) <$ string short | ...]@,
+  -- but without trying each alternative in turn:
+  pShorthand = do
+    inp <- getInput
+    case filter ((`T.isPrefixOf` inp) . fst) shorthands of
+      (short, txt) : _ -> Literal (String txt) <$ string (T.unpack short)
+      [] -> failExpectingStrings (map (T.unpack . fst) shorthands)
+
+-- | Fails without consuming input, with the same error that
+-- @choice (map string ss)@ would produce if none of the strings matched.
+failExpectingStrings :: [String] -> P a
+failExpectingStrings ss =
+  getInput >>= failWithMessages . expectingStringsMessages ss
+
+-- | The error messages produced by @choice (map string ss)@ when none of
+-- the strings match the input.
+expectingStringsMessages :: [String] -> Text -> [Message]
+expectingStringsMessages ss inp =
+  concat [ [Expect (show str), SysUnExpect (unexpectedFor str)] | str <- ss ]
+  where
+    unexpectedFor str =
+      showUnexpected (T.drop (commonPrefixLength str) inp)
+    commonPrefixLength str =
+      length (takeWhile id (zipWith (==) str (T.unpack (T.take (length str) inp))))
+
+-- | How parsec shows an unexpected character at the start of the input.
+showUnexpected :: Text -> String
+showUnexpected t =
+  case T.uncons t of
+    Nothing -> ""
+    Just (c, _) -> show [c]
+
+-- | Fail without consuming input, with an error with the given messages.
+failWithMessages :: [Message] -> P a
+failWithMessages msgs =
+  mkPT $ \(State _ pos _) -> pure . Empty . pure . Error $
+    foldr addErrorMessage (newErrorUnknown pos) msgs
 
 mSymbol :: P Markup
 mSymbol =
