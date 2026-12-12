@@ -867,8 +867,80 @@ pKeyword t = lexeme $ try $ string t *> notFollowedBy (satisfy isIdentContinue)
 --             "set", "show", "wrap", "if", "else", "for", "in", "as", "while",
 --             "break", "continue", "return", "import", "include", "from"]
 
+-- Binary operators are parsed by precedence climbing.  Precedence 8
+-- (field access and function call) and 7 (unary + and -) are handled
+-- in 'pUnaryExpr'.
 pExpr :: P Expr
-pExpr = buildExpressionParser operatorTable pUnaryExpr
+pExpr = pAssignExpr
+  where
+    -- precedence 1 (right associative)
+    pAssignExpr = do
+      x <- pOrExpr
+      binaryOp 1 (\f -> f x <$> pAssignExpr) (pure x)
+    -- precedence 2
+    pOrExpr = leftAssoc 2 pAndExpr
+    -- precedence 3
+    pAndExpr = leftAssoc 3 pNotExpr
+    pNotExpr = (Not <$> ((pKeyword "not" <?> "") *> pCompareExpr)) <|> pCompareExpr
+    -- precedence 4
+    pCompareExpr = leftAssoc 4 pAddExpr
+    -- precedence 5
+    pAddExpr = leftAssoc 5 pMulExpr
+    -- precedence 6
+    pMulExpr = leftAssoc 6 pUnaryExpr
+    leftAssoc prec term = term >>= go
+      where
+        go x = binaryOp prec (\f -> term >>= go . f x) (pure x)
+
+-- | Looks ahead for a binary operator of the given precedence. If one is
+-- found, consumes it and continues with the first argument (applied to the
+-- operator's constructor). Otherwise continues with the second argument.
+binaryOp :: Int -> ((Expr -> Expr -> Expr) -> P a) -> P a -> P a
+binaryOp prec continue noOp = do
+  inp <- getInput
+  case peekBinaryOp inp of
+    Just (prec', pOp, f) | prec' == prec -> (pOp *> continue f) <|> noOp'
+    _ -> noOp'
+  where
+    -- for error messages, as with buildExpressionParser:
+    noOp' = (parserZero <?> "operator") <|> noOp
+
+-- | Identify the binary operator (if any) at the start of the input,
+-- returning its precedence, a parser for it, and its constructor.
+peekBinaryOp :: Text -> Maybe (Int, P (), Expr -> Expr -> Expr)
+peekBinaryOp inp =
+  case T.unpack (T.take 4 inp) of
+    '*' : '=' : _ -> assignment "*=" Times
+    '*' : _ -> Just (6, op "*", Times)
+    '/' : '=' : _ -> assignment "/=" Divided
+    '/' : _ -> Just (6, op "/", Divided)
+    '+' : '=' : _ -> assignment "+=" Plus
+    '+' : _ -> Just (5, op "+", Plus)
+    '-' : '=' : _ -> assignment "-=" Minus
+    '-' : '>' : _ -> Nothing
+    '-' : _ -> Just (5, op "-", Minus)
+    '=' : '=' : _ -> Just (4, op "==", Equals)
+    '=' : '>' : _ -> Nothing
+    '=' : _ -> Just (1, op "=", Assign)
+    '!' : '=' : _ -> Just (4, op "!=", \x y -> Not (Equals x y))
+    '<' : '=' : _ -> Just (4, op "<=", LessThanOrEqual)
+    '<' : '-' : _ -> Nothing
+    '<' : _ -> Just (4, op "<", LessThan)
+    '>' : '=' : _ -> Just (4, op ">=", GreaterThanOrEqual)
+    '>' : _ -> Just (4, op ">", GreaterThan)
+    'i' : 'n' : c : _ | not (isIdentContinue c) -> keyword "in" InCollection
+    ['i', 'n'] -> keyword "in" InCollection
+    'n' : 'o' : 't' : c : _ | not (isIdentContinue c) ->
+      Just (4, try (pKeyword "not" *> pKeyword "in"),
+            \x y -> Not (InCollection x y))
+    'a' : 'n' : 'd' : c : _ | not (isIdentContinue c) -> Just (3, pKeyword "and", And)
+    ['a', 'n', 'd'] -> Just (3, pKeyword "and", And)
+    'o' : 'r' : c : _ | not (isIdentContinue c) -> Just (2, pKeyword "or", Or)
+    ['o', 'r'] -> Just (2, pKeyword "or", Or)
+    _ -> Nothing
+  where
+    assignment s f = Just (1, op s, \x y -> Assign x (f x y))
+    keyword s f = Just (4, pKeyword s, f)
 
 -- A term with any number of prefix + or - operators, and any number of
 -- postfix field accesses and function calls (which bind more tightly).
@@ -924,49 +996,6 @@ functionCall = do
   guard $ isNothing mbBeforeSpace
   args <- pArgs
   pure $ \expr -> FuncCall expr args
-
--- Precedence 8 (field access and function call) and 7 (unary + and -)
--- are handled in 'pUnaryExpr'.
-operatorTable :: [[Operator Text PState Identity Expr]]
-operatorTable =
-       [
-         -- precedence 6
-         [ Infix (Times <$ op "*") AssocLeft,
-           Infix (Divided <$ op "/") AssocLeft
-         ],
-         -- precedence 5
-         [ Infix (Plus <$ op "+") AssocLeft,
-           Infix (Minus <$ op "-") AssocLeft
-         ],
-         -- precedence 4
-         [ Infix (Equals <$ op "==") AssocLeft,
-           Infix ((\x y -> Not (Equals x y)) <$ op "!=") AssocLeft,
-           Infix (LessThan <$ op "<") AssocLeft,
-           Infix (LessThanOrEqual <$ op "<=") AssocLeft,
-           Infix (GreaterThan <$ op ">") AssocLeft,
-           Infix (GreaterThanOrEqual <$ op ">=") AssocLeft,
-           Infix (InCollection <$ pKeyword "in") AssocLeft,
-           Infix
-             ( (\x y -> Not (InCollection x y))
-                 <$ try (pKeyword "not" *> pKeyword "in")
-             )
-             AssocLeft
-         ],
-         -- precedence 3
-         [ Prefix (Not <$ pKeyword "not"),
-           Infix (And <$ pKeyword "and") AssocLeft
-         ],
-         -- precedence 2
-         [ Infix (Or <$ pKeyword "or") AssocLeft
-         ],
-         -- precedence 1
-         [ Infix (Assign <$ op "=") AssocRight,
-           Infix ((\x y -> Assign x (Plus x y)) <$ op "+=") AssocRight,
-           Infix ((\x y -> Assign x (Minus x y)) <$ op "-=") AssocRight,
-           Infix ((\x y -> Assign x (Times x y)) <$ op "*=") AssocRight,
-           Infix ((\x y -> Assign x (Divided x y)) <$ op "/=") AssocRight
-         ]
-       ]
 
 pNone :: P Literal
 pNone = None <$ pKeyword "none"
