@@ -547,7 +547,25 @@ enumListStart = do
 -- line-comment = '//' (!unicode(Newline))*
 -- block-comment = '/*' (block-comment | .)* ('*/' | eof)
 pComment :: P Markup
-pComment = (
+pComment = do
+  -- fast path for the common case where there is no comment:
+  inp <- getInput
+  case T.uncons inp of
+    Just (c, _) | c == '/' || c == '*' -> pComment'
+    _ -> failWithMessages (commentErrorMessages inp)
+
+-- | The error messages 'pComment'' produces when it fails without
+-- consuming input, provided the input doesn't start with @/@ or @*@.
+-- (Equivalent to @expectingStringsMessages ["*/", "//", "/*"]@.)
+commentErrorMessages :: Text -> [Message]
+commentErrorMessages inp =
+  [Expect "\"*/\"", unexpected', Expect "\"//\"", unexpected',
+   Expect "\"/*\"", unexpected']
+  where
+    unexpected' = SysUnExpect (showUnexpected inp)
+
+pComment' :: P Markup
+pComment' = (
               do
                 pos <- getPosition
                 void $ string "*/"
