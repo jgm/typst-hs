@@ -18,7 +18,6 @@ module Typst.Util
   )
 where
 
-import Control.Monad (foldM)
 import Control.Monad.Reader (ReaderT (runReaderT), asks)
 import qualified Data.List as List
 import qualified Data.Map as M
@@ -36,9 +35,6 @@ data TypeSpec
   = One ValType
   | Many ValType
   deriving (Show, Eq)
-
-insertOM :: Ord k => k -> v -> OM.OMap k v -> OM.OMap k v
-insertOM k v m = m OM.|> (k, v)
 
 -- | Create element function with names for positional parameters.
 makeElement :: Maybe Identifier -> Identifier -> [(Identifier, TypeSpec)] -> (Identifier, Val)
@@ -71,7 +67,7 @@ argsToFields ::
   Arguments ->
   m (M.Map Identifier Val)
 argsToFields specs args' =
-  OM.toMap . named <$> foldM go args' specs
+  pure $ snd $ List.foldl' go (positional args', OM.toMap (named args')) specs
   where
     hasType' TContent VContent {} = True
     hasType' TContent VString {} = True
@@ -91,28 +87,13 @@ argsToFields specs args' =
     toType TTermItem _ = VTermItem mempty mempty
     toType TLabel (VContent [Lab t]) = VLabel t
     toType _ x = x
-    go args (posname, Many ty) = do
-      let (as, bs) = span (hasType' ty) (positional args)
-      pure $
-        args
-          { named =
-              insertOM
-                posname
-                (VArray $ V.fromList $ map (toType ty) as)
-                (named args),
-            positional = bs
-          }
-    go args (posname, One ty) =
-      case break (hasType' ty) (positional args) of
-        ([], []) -> pure args
-        (as, b : bs) ->
-          pure $
-            args
-              { named = insertOM posname (toType ty b) (named args),
-                positional = as ++ bs
-              }
-        (_, []) ->
-          pure args
+    go (pos, fields) (posname, Many ty) =
+      let (as, bs) = span (hasType' ty) pos
+       in (bs, M.insert posname (VArray $ V.fromList $ map (toType ty) as) fields)
+    go (pos, fields) (posname, One ty) =
+      case break (hasType' ty) pos of
+        (as, b : bs) -> (as ++ bs, M.insert posname (toType ty b) fields)
+        (_, []) -> (pos, fields)
 
 makeFunction ::
   (forall m'. Monad m' => ReaderT Arguments (MP m') Val) -> Val
