@@ -1157,37 +1157,42 @@ evalLiteral lit =
     Auto -> VAuto
 
 toArguments :: Monad m => [Arg] -> MP m Arguments
-toArguments = foldM addArg (Arguments mempty OM.empty)
+toArguments = fmap fromAcc . foldM addArg ([], OM.empty)
   where
-    addArg args (KeyValArg ident e) = do
+    -- we accumulate positional arguments in reverse order
+    fromAcc (revPositional, named') =
+      Arguments {positional = reverse revPositional, named = named'}
+    toAcc args = (reverse (positional args), named args)
+    addArg (ps, ns) (KeyValArg ident e) = do
       val <- evalExpr e
-      pure $ args {named = named args OM.|> (ident, val)}
-    addArg args (NormalArg e) = do
+      pure (ps, ns OM.|> (ident, val))
+    addArg (ps, ns) (NormalArg e) = do
       val <- evalExpr e
-      pure $ args {positional = positional args ++ [val]}
-    addArg args (ArrayArg rows) = do
+      pure (val : ps, ns)
+    addArg (ps, ns) (ArrayArg rows) = do
       let pRow =
             fmap (VArray . V.fromList)
               . mapM (fmap VContent . pInnerContents . (: []))
       vals <- mapM pRow rows
-      pure $ args {positional = positional args ++ vals}
-    addArg args (SpreadArg e) = do
+      pure (reverse vals ++ ps, ns)
+    addArg acc (SpreadArg e) = do
       val <- evalExpr e
+      let args = fromAcc acc
       case val of
-        VNone -> pure mempty
-        VArguments args' -> pure $ args <> args'
+        VNone -> pure ([], OM.empty)
+        VArguments args' -> pure $ toAcc $ args <> args'
         VDict m ->
-          pure $
+          pure $ toAcc $
             args
               <> Arguments {positional = mempty, named = m}
         VArray v ->
-          pure $
+          pure $ toAcc $
             args
               <> Arguments {positional = V.toList v, named = OM.empty}
         _ -> fail $ "spread requires an argument value, got " <> show val
-    addArg args (BlockArg ms) = do
+    addArg (ps, ns) (BlockArg ms) = do
       val <- pInnerContents ms
-      pure $ args {positional = positional args ++ [VContent val]}
+      pure (VContent val : ps, ns)
 
 addIdentifier :: Monad m => Identifier -> Val -> MP m ()
 addIdentifier ident val = do
