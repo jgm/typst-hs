@@ -966,6 +966,7 @@ pBaseExpr :: P Expr -> P Expr
 pBaseExpr ident_parser =
   pLiteral
     <|> pKeywordExpr
+    <|> pParenthesized
     <|> pFuncExpr
     <|> ident_parser
     <|> pArrayExpr
@@ -976,6 +977,14 @@ pBaseExpr ident_parser =
     <|> (Block . Content . (: [])
          <$> lexeme (pRawBlock <|> pRawInline <|> pEquation))
     <|> pBlock
+
+-- | A fast path for the common case of a parenthesized expression,
+-- which would otherwise be parsed several times (as function parameters,
+-- array, and dictionary) before succeeding, leading to exponential
+-- behavior with nested parentheses. If @(expr)@ is not followed by @=>@,
+-- none of those alternatives can succeed, so the result is the same.
+pParenthesized :: P Expr
+pParenthesized = try $ inParens pExpr <* notFollowedBy (string "=>")
 
 pLiteral :: P Expr
 pLiteral =
