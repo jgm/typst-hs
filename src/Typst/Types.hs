@@ -1107,16 +1107,17 @@ text t = P.text $ T.unpack t
 
 lookupIdentifier :: Monad m => Identifier -> MP m Val
 lookupIdentifier ident = do
-  let go [] = fail $ show ident <> " not found"
-      go ((_, i) : is) = case M.lookup ident i of
+  st <- getState
+  let identifiers = evalIdentifiers st
+      -- in math mode, we insert the sym and math modules right before
+      -- the final module (standard module)
+      scopes = case identifiers of
+         (_:_) | evalMath st -> [identifiers, evalMathIdentifiers st,
+                                 evalStandardIdentifiers st]
+         _ -> [identifiers, evalStandardIdentifiers st]
+      go [] = fail $ show ident <> " not found"
+      go ([] : rest) = go rest
+      go (((_, i) : is) : rest) = case M.lookup ident i of
         Just v -> pure v
-        Nothing -> go is
-  identifiers <- evalIdentifiers <$> getState
-  mathIdentifiers <- evalMathIdentifiers <$> getState
-  standardIdentifiers <- evalStandardIdentifiers <$> getState
-  math <- evalMath <$> getState
-  go $ case identifiers of
-         -- in math mode, we insert the sym and math modules right before
-         -- the final module (standard module)
-         (_:_) | math -> identifiers ++ mathIdentifiers ++ standardIdentifiers
-         _ -> identifiers ++ standardIdentifiers
+        Nothing -> go (is : rest)
+  go scopes
