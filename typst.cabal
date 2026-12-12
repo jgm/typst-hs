@@ -118,6 +118,25 @@ executable typst-hs
     else
       Buildable:         False
 
+benchmark typst-bench
+    import:           warnings
+    default-language: Haskell2010
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   bench
+    main-is:          Main.hs
+    ghc-options:      -rtsopts
+    build-depends:
+        base,
+        typst,
+        directory >= 1.2.3,
+        text,
+        bytestring,
+        filepath,
+        time,
+        containers,
+        ordered-containers,
+        tasty-bench
+
 test-suite typst-test
     import:           warnings
     default-language: Haskell2010
