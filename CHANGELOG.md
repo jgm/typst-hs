@@ -2,6 +2,18 @@
 
 ## 0.12.2
 
+  * `calc.pow`: fail when an integer result doesn't fit in 64 bits
+    (Laksh Agarwal, #118).
+
+  * `range`: fail on a zero step instead of looping forever (Laksh
+    Agarwal, #118).
+
+  * Return default instead of crashing on negative `arguments.at`
+    index (Vladimir Babin, #105).
+
+  * Return an error instead of crashing on out-of-bounds `array.slice` start
+    (Vladimir Babin, #104).
+
   * `toArguments`: avoid quadratic appends to positional arguments.
     Accumulate positional arguments in reverse order rather than
     appending each one to the end of the list.
@@ -30,7 +42,7 @@
       A side effect is that chains of field accesses and function calls
       (e.g. `a.b.c.d...`) are no longer limited in length.
 
-  * Add benchmark suite.
+ * Add benchmark suite.
 
 ## 0.12.1
 
