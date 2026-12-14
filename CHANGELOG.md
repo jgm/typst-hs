@@ -1,5 +1,37 @@
 # Revision history for typst-hs
 
+## 0.12.2
+
+  * `toArguments`: avoid quadratic appends to positional arguments.
+    Accumulate positional arguments in reverse order rather than
+    appending each one to the end of the list.
+
+  * `lookupIdentifier`: don't concatenate scope lists on every lookup.
+
+  * `applyShowRules`: return content unchanged when there are no rules.
+
+  * `argsToFields`: build a Map directly. Avoid inserting into
+    an OMap for each positional parameter only to convert the result
+    to a Map at the end.
+
+  * Parser optimizations:
+
+    + Add fast path to pComment.
+    + Look up math shorthands directly, checking prefixes of the input.
+    + Avoid exponential reparsing of nested parentheses.
+    + Use precedence climbing for binary operators.
+    + Parse postfix and prefix operators with loops. Previously, field
+      access and function call were handled by repeating them across 28
+      levels of buildExpressionParser (since parsec does not allow a
+      postfix operator to repeat at a single level), and unary + and -
+      by repeating them across 6 levels. Every term had to pass through
+      all of these levels, which made expression parsing slow. We now
+      parse any number of postfix and prefix operators in a simple loop.
+      A side effect is that chains of field accesses and function calls
+      (e.g. `a.b.c.d...`) are no longer limited in length.
+
+  * Add benchmark suite.
+
 ## 0.12.1
 
   * Tests: read top-level test files as raw bytes. This matches how
