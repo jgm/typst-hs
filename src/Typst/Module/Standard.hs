@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -19,12 +20,12 @@ import Control.Applicative ((<|>))
 import Control.Monad (mplus, unless, when)
 import Control.Monad.Reader (lift, ReaderT)
 import qualified Data.Aeson as Aeson
+import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.Csv as Csv
 import qualified Data.List.NonEmpty as NE
 import qualified Data.Map as M
 import qualified Data.Map.Ordered as OM
-import Data.Maybe (mapMaybe)
 import Data.Ratio ((%))
 import qualified Data.Sequence as Seq
 import Data.Text (Text)
@@ -34,7 +35,8 @@ import qualified Data.Vector as V
 import qualified Yamlet
 import Text.Parsec (getPosition, getState, updateState, runParserT)
 import Text.Read (readMaybe)
-import qualified Text.XML as XML
+import qualified Text.XML.Fast.Compact as XML
+import Text.XML.Fast.Types (Attribute (..), XmlError (..))
 import qualified Toml
 import Typst.Module.Calc (calcModule)
 import Typst.Module.Math (mathModule)
@@ -738,37 +740,45 @@ dataLoading =
     ( "xml",
       makeFunction $ do
         bs <- getFileOrBytes
-        case XML.parseLBS XML.def bs of
-          Left e -> fail $ show e
-          Right doc ->
-            pure $
-              VArray $
-                V.fromList $
-                  mapMaybe
-                    nodeToVal
-                    [XML.NodeElement (XML.documentRoot doc)]
+        case XML.parse (BL.toStrict bs) of
+          Left e -> fail $ "failed to parse xml file: " <> errorMessage e
+                      <> " in line " <> show (errorLine e)
+          -- The result is built strictly: names, attribute values and text
+          -- point into the input, and a lazy value left in the result would
+          -- keep the whole document in memory. Decoding to Text copies.
+          Right doc -> pure $! VArray $! V.singleton $! eltToDict (XML.root doc)
             where
-              showname n = XML.nameLocalName n
-              nodeToVal (XML.NodeElement elt) = Just $ eltToDict elt
-              nodeToVal (XML.NodeContent t) = Just $ VString t
-              nodeToVal _ = Nothing
+              -- Names without their namespace prefix, as in typst.
+              localName n = TE.decodeUtf8 $ case B.elemIndex 58 n of
+                Just i -> B.drop (i + 1) n
+                Nothing -> n
+              isNamespaceDecl n = n == "xmlns" || "xmlns:" `B.isPrefixOf` n
+              forceList xs = foldr seq () xs `seq` xs
+              strictPair k v = k `seq` v `seq` (k, v)
               eltToDict elt =
-                VDict $
-                  OM.fromList
-                    [ ("tag", VString $ showname (XML.elementName elt)),
-                      ( "attrs",
-                        VDict $
-                          OM.fromList $
-                            map
-                              (\(k, v) -> (Identifier (showname k), VString v))
-                              (M.toList $ XML.elementAttributes elt)
-                      ),
-                      ( "children",
-                        VArray $
-                          V.fromList $
-                            mapMaybe nodeToVal (XML.elementNodes elt)
-                      )
-                    ]
+                let !tag = VString $ localName (XML.name elt)
+                    !attrs =
+                      VDict $! OM.fromList $! forceList
+                        [ strictPair (Identifier (localName k)) (VString (TE.decodeUtf8 v))
+                        | Attribute k v <- XML.attributes elt,
+                          not (isNamespaceDecl k)
+                        ]
+                    !children =
+                      VArray $! V.fromList $! forceList (nodesToVals (XML.children elt))
+                 in VDict $!
+                      OM.fromList
+                        [("tag", tag), ("attrs", attrs), ("children", children)]
+              -- Adjacent text and CDATA become one string; comments and
+              -- processing instructions are dropped.
+              nodesToVals [] = []
+              nodesToVals ns@(n : rest) = case XML.kind n of
+                XML.ElementNode -> eltToDict n : nodesToVals rest
+                k | isText k ->
+                      let (ts, ns') = span (isText . XML.kind) ns
+                       in VString (TE.decodeUtf8 (B.concat (map XML.text ts)))
+                            : nodesToVals ns'
+                _ -> nodesToVals rest
+              isText k = k == XML.TextNode || k == XML.CDataNode
     )
   ]
 
