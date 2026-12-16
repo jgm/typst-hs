@@ -1,5 +1,29 @@
 # Revision history for typst-hs
 
+## 0.12.3
+
+  * Use fast-xml instead of xml-conduit for the xml function (#72, lorenzo).
+    xml-conduit pulls in a large dependency tree for a small feature:
+    conduit, conduit-extra, resourcet and streaming-commons, which brings
+    in network and zlib. fast-xml is a single parser library built on
+    flatparse. With fast-xml >= 0.2.0.1 typst-hs builds with
+    GHC's wasm32-wasi backend.
+
+    Behaviour:
+
+    - Element and attribute names drop their namespace prefix, and
+      xmlns declarations are left out of attrs, as before.
+    - Adjacent text and CDATA are merged into one string; comments and
+      processing instructions are dropped, as before.
+    - attrs are now in document order (xml-conduit sorted them by name).
+      This matches Typst.
+    - Duplicate attributes are now a parse error, as XML requires
+      (xml-conduit kept the last one).
+    - Parse errors read "failed to parse xml file: <message> in line N",
+      in the style of Typst's own messages.
+
+    fast-xml needs base >= 4.18 (GHC 9.6), so the lower bound moves up.
+
 ## 0.12.2
 
   * `calc.pow`: fail when an integer result doesn't fit in 64 bits
