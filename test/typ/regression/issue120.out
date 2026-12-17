@@ -1,0 +1,60 @@
+--- parse tree ---
+[ Comment
+, SoftBreak
+, Equation
+    False
+    [ Code
+        "typ/regression/issue120.typ"
+        ( line 2 , column 2 )
+        (FuncCall (Ident (Identifier "cal")) [ BlockArg [ Text "a" ] ])
+    , MGroup (Just "(") (Just ")") [ Text "b" ]
+    , Code
+        "typ/regression/issue120.typ"
+        ( line 2 , column 12 )
+        (Ident (Identifier "quad"))
+    , Code
+        "typ/regression/issue120.typ"
+        ( line 2 , column 17 )
+        (FuncCall (Ident (Identifier "cal")) [ BlockArg [ Text "a" ] ])
+    , MAttach
+        Nothing
+        (Just (Text "2"))
+        (MGroup (Just "(") (Just ")") [ Text "b" ])
+    , Code
+        "typ/regression/issue120.typ"
+        ( line 2 , column 29 )
+        (Ident (Identifier "quad"))
+    , MAttach
+        Nothing
+        (Just (Text "2"))
+        (MGroup
+           Nothing
+           Nothing
+           [ Text "f" , MGroup (Just "(") (Just ")") [ Text "x" ] ])
+    ]
+, ParBreak
+]
+--- evaluated ---
+document(body: { text(body: [
+]), 
+                 math.equation(block: false, 
+                               body: { math.cal(body: text(body: [a])), 
+                                       math.lr(body: ({ [(], 
+                                                        text(body: [b]), 
+                                                        [)] })), 
+                                       text(body: [ ]), 
+                                       math.cal(body: text(body: [a])), 
+                                       math.attach(b: none, 
+                                                   base: math.lr(body: ({ [(], 
+                                                                          text(body: [b]), 
+                                                                          [)] })), 
+                                                   t: text(body: [2])), 
+                                       text(body: [ ]), 
+                                       math.attach(b: none, 
+                                                   base: { text(body: [f]), 
+                                                           math.lr(body: ({ [(], 
+                                                                            text(body: [x]), 
+                                                                            [)] })) }, 
+                                                   t: text(body: [2])) }, 
+                               numbering: none), 
+                 parbreak() })

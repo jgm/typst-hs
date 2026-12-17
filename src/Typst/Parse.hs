@@ -196,7 +196,10 @@ mathOperatorTable =
             -- see #55
             -- but we still don't match typst for "!"(a), which typst DOES consider
             -- a function
+            -- cal(a)(b) is not cal(a) applied to (b)
             guard $ case lastMathTok of
+                      Just (pos', Code _ FuncCall{})
+                        | pos == pos' -> False
                       Just (pos', MGroup _ (Just t) _)
                         | pos == pos' -> T.all isLetter t
                       Just (pos', Text t)
@@ -274,8 +277,12 @@ mExpr :: P Markup
 mExpr = Code <$> getPosition <*> pMathExpr
 
 pMathExpr :: P Expr
-pMathExpr = withPostfix (mathFieldAccess <|> mathFunctionCall)
-               (pMathIdent <|> pMathLiteral)
+pMathExpr = do
+  -- Field accesses may be chained, but at most one function call is
+  -- allowed, and it ends the expression: $cal(a)(b)$ is cal(a) followed
+  -- by (b), not a call of the result of cal(a). This matches typst.
+  x <- withPostfix mathFieldAccess (pMathIdent <|> pMathLiteral)
+  option x (($ x) <$> mathFunctionCall)
  where
    pMathLiteral :: P Expr
    pMathLiteral = Block . Content

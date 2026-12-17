@@ -114,9 +114,8 @@
     , Code
         "typ/math/style-01.typ"
         ( line 6 , column 2 )
-        (FuncCall
-           (FuncCall (Ident (Identifier "mono")) [ BlockArg [ Text "SQRT" ] ])
-           [ BlockArg [ Text "x" ] ])
+        (FuncCall (Ident (Identifier "mono")) [ BlockArg [ Text "SQRT" ] ])
+    , MGroup (Just "(") (Just ")") [ Text "x" ]
     , Code
         "typ/math/style-01.typ"
         ( line 6 , column 18 )
@@ -169,9 +168,9 @@ document(body: { text(body: [
                                        text(body: [,]), 
                                        linebreak(), 
                                        math.mono(body: text(body: [SQRT])), 
-                                       text(body: [(]), 
-                                       text(body: [x]), 
-                                       text(body: [)]), 
+                                       math.lr(body: ({ [(], 
+                                                        text(body: [x]), 
+                                                        [)] })), 
                                        text(body: [≀]), 
                                        math.mono(body: { text(body: [123]), 
                                                          text(body: [+]), 
