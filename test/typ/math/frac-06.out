@@ -67,10 +67,8 @@
     , Text ","
     , Text "2"
     , MFrac (MGroup (Just "[") (Just "]") [ Text "x" ]) (Text "2")
-    , MGroup
-        Nothing
-        Nothing
-        [ HardBreak , MGroup (Just "(") (Just ")") [ Text "a" ] ]
+    , HardBreak
+    , MGroup (Just "(") (Just ")") [ Text "a" ]
     , MFrac (Text "b") (Text "2")
     , Text ","
     , MGroup

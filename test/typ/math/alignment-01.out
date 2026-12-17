@@ -6,9 +6,9 @@
     [ MAlignPoint
     , Text " right "
     , HardBreak
-    , Text "a very long line "
+    , Text " a very long line "
     , HardBreak
-    , Text "left "
+    , Text " left "
     , HardBreak
     ]
 , ParBreak
@@ -20,9 +20,9 @@ document(body: { text(body: [
                                body: { math.alignpoint(), 
                                        text(body: [ right ]), 
                                        linebreak(), 
-                                       text(body: [a very long line ]), 
+                                       text(body: [ a very long line ]), 
                                        linebreak(), 
-                                       text(body: [left ]), 
+                                       text(body: [ left ]), 
                                        linebreak() }, 
                                numbering: none), 
                  parbreak() })

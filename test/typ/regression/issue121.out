@@ -1,0 +1,23 @@
+--- parse tree ---
+[ Equation
+    True
+    [ Text "a"
+    , HardBreak
+    , MAttach
+        (Just (Text "i"))
+        Nothing
+        (MGroup (Just "(") (Just ")") [ Text "b" ])
+    ]
+, ParBreak
+]
+--- evaluated ---
+document(body: { math.equation(block: true, 
+                               body: { text(body: [a]), 
+                                       linebreak(), 
+                                       math.attach(b: text(body: [i]), 
+                                                   base: math.lr(body: ({ [(], 
+                                                                          text(body: [b]), 
+                                                                          [)] })), 
+                                                   t: none) }, 
+                               numbering: none), 
+                 parbreak() })

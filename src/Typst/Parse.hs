@@ -363,7 +363,12 @@ mEscaped :: P Markup
 mEscaped = Text . T.singleton <$> lexeme (try pEsc)
 
 mBreak :: P Markup
-mBreak = HardBreak <$ lexeme (char '\\' *> skipMany (satisfy (isSpace)))
+mBreak = HardBreak <$
+  do void $ lexeme (char '\\')
+     pos <- getPosition
+     inp <- getInput
+     updateState (\st -> st {stSpaceBefore = Just (pos, inp)})
+     skipMany (satisfy (isSpace))
 
 -- we don't need to check for following whitespace, because
 -- anything else would have been parsed by mEsc.

@@ -9,7 +9,8 @@
     , MFrac
         (MGroup (Just "(") (Just ")") [ Text "a" ])
         (MGroup Nothing Nothing [ Text "b" ])
-    , MGroup Nothing Nothing [ HardBreak , Text "!" ]
+    , HardBreak
+    , Text "!"
     , MFrac
         (MGroup (Just "(") (Just ")") [ Text "a" ])
         (MGroup Nothing Nothing [ Text "b" ])
